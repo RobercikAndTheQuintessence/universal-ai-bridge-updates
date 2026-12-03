@@ -1,0 +1,87 @@
+name: Sign and publish Firefox update
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: uab-release
+  cancel-in-progress: false
+
+jobs:
+  sign-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Validate source and read version
+        id: meta
+        shell: bash
+        run: |
+          test -f extension/manifest.json || { echo "Missing extension/manifest.json"; exit 1; }
+          VERSION="$(node -p "require('./extension/manifest.json').version")"
+          ADDON_ID="$(node -p "require('./extension/manifest.json').browser_specific_settings.gecko.id")"
+          test "$ADDON_ID" = "universal-ai-bridge@quintessence.local"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "addon_id=$ADDON_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Lint extension
+        run: npx --yes web-ext@latest lint --source-dir=extension
+
+      - name: Sign as unlisted with Mozilla
+        env:
+          WEB_EXT_API_KEY: \${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: \${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          test -n "$WEB_EXT_API_KEY" || { echo "Missing repository secret AMO_JWT_ISSUER"; exit 1; }
+          test -n "$WEB_EXT_API_SECRET" || { echo "Missing repository secret AMO_JWT_SECRET"; exit 1; }
+          npx --yes web-ext@latest sign --source-dir=extension --artifacts-dir=web-ext-artifacts --channel=unlisted --api-key="$WEB_EXT_API_KEY" --api-secret="$WEB_EXT_API_SECRET" --approval-timeout=900000
+
+      - name: Prepare release and update manifest
+        env:
+          VERSION: \${{ steps.meta.outputs.version }}
+          ADDON_ID: \${{ steps.meta.outputs.addon_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p releases
+          XPI="$(find web-ext-artifacts -maxdepth 1 -type f -name '*.xpi' -print -quit)"
+          test -n "$XPI" || { echo "Mozilla did not return a signed XPI"; exit 1; }
+          DEST="releases/universal-ai-bridge-\${VERSION}.xpi"
+          cp "$XPI" "$DEST"
+          python - <<'PY'
+          import json, os
+          version = os.environ["VERSION"]
+          addon_id = os.environ["ADDON_ID"]
+          path = "updates.json"
+          with open(path, encoding="utf-8") as f:
+              data = json.load(f)
+          url = f"https://raw.githubusercontent.com/RobercikAndTheQuintessence/universal-ai-bridge-updates/main/releases/universal-ai-bridge-{version}.xpi"
+          entry = {"version": version, "update_link": url}
+          addon = data.setdefault("addons", {}).setdefault(addon_id, {})
+          updates = addon.setdefault("updates", [])
+          updates = [x for x in updates if x.get("version") != version]
+          updates.insert(0, entry)
+          addon["updates"] = updates
+          with open(path, "w", encoding="utf-8") as f:
+              json.dump(data, f, indent=2)
+              f.write("\n")
+          PY
+          unzip -t "$DEST"
+          python -m json.tool updates.json >/dev/null
+          sha256sum "$DEST"
+
+      - name: Commit signed XPI and update manifest
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add releases/*.xpi updates.json
+          git commit -m "Publish Universal AI Bridge \${{ steps.meta.outputs.version }}"
+          git push
