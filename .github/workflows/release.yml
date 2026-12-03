@@ -38,8 +38,8 @@ jobs:
 
       - name: Sign as unlisted with Mozilla
         env:
-          WEB_EXT_API_KEY: \${{ secrets.AMO_JWT_ISSUER }}
-          WEB_EXT_API_SECRET: \${{ secrets.AMO_JWT_SECRET }}
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
         run: |
           test -n "$WEB_EXT_API_KEY" || { echo "Missing repository secret AMO_JWT_ISSUER"; exit 1; }
           test -n "$WEB_EXT_API_SECRET" || { echo "Missing repository secret AMO_JWT_SECRET"; exit 1; }
@@ -47,14 +47,14 @@ jobs:
 
       - name: Prepare release and update manifest
         env:
-          VERSION: \${{ steps.meta.outputs.version }}
-          ADDON_ID: \${{ steps.meta.outputs.addon_id }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          ADDON_ID: ${{ steps.meta.outputs.addon_id }}
         run: |
           set -euo pipefail
           mkdir -p releases
           XPI="$(find web-ext-artifacts -maxdepth 1 -type f -name '*.xpi' -print -quit)"
           test -n "$XPI" || { echo "Mozilla did not return a signed XPI"; exit 1; }
-          DEST="releases/universal-ai-bridge-\${VERSION}.xpi"
+          DEST="releases/universal-ai-bridge-${VERSION}.xpi"
           cp "$XPI" "$DEST"
           python - <<'PY'
           import json, os
@@ -83,5 +83,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add releases/*.xpi updates.json
-          git commit -m "Publish Universal AI Bridge \${{ steps.meta.outputs.version }}"
+          git commit -m "Publish Universal AI Bridge ${{ steps.meta.outputs.version }}"
           git push
