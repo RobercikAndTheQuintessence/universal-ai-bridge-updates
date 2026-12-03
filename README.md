@@ -36,3 +36,18 @@ The Firefox manifest declares these required data categories because they are pa
 - `websiteContent` — visible text and page content used by the snapshot.
 
 The extension's Android minimum Firefox version is 142, where Firefox's built-in data consent UI is supported. Desktop Gecko minimum is 140.
+
+## Automated unlisted releases
+
+The repository includes a GitHub Actions workflow at .github/workflows/release.yml.
+Once the clean extension source is committed under extension/, a maintainer can run it from Actions → Sign and publish Firefox update → Run workflow.
+
+One-time repository setup:
+- Create AMO API credentials at https://addons.mozilla.org/developers/addon/api/key/.
+- In this repository open Settings → Secrets and variables → Actions → New repository secret.
+- Add AMO_JWT_ISSUER (the AMO JWT issuer/API key) and AMO_JWT_SECRET (the AMO JWT secret).
+- Never put either value in source files, commits, issues, or chat messages.
+
+The workflow validates the extension, signs it through Mozilla as unlisted using web-ext, stores the signed XPI under releases/, updates updates.json, verifies the package, and commits the release. It does not publish the add-on publicly on AMO.
+
+Do not run the workflow until the extension source has been moved into this repository and its local bridge authentication no longer embeds a private token in the downloadable XPI.
